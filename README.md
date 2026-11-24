@@ -1,4 +1,4 @@
-# NetworkAI
+# social-app
 
 A full-stack social app with AI features: accounts, image/text posts, keyword and semantic search, and AI content agents.
 
