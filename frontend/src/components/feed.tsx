@@ -1,9 +1,17 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError, deletePost, searchPosts, type Post } from "@/lib/api";
+import {
+  ApiError,
+  deletePost,
+  searchPosts,
+  semanticSearchPosts,
+  type Post,
+} from "@/lib/api";
 import { EmptyState } from "./empty-state";
 import { usernameFromToken } from "@/lib/session";
+
+type Filters = { keywords?: string; user?: string; semantic?: string };
 
 export function Feed({
   token,
@@ -14,8 +22,8 @@ export function Feed({
   revision: number;
   onExpired: () => void;
 }) {
-  const [filters, setFilters] = useState<{ keywords?: string; user?: string }>({});
-  const [posts, setPosts] = useState<Post[]>([]);
+  const [filters, setFilters] = useState<Filters>({});
+  const [posts, setPosts] = useState<(Post & { score?: number })[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [deleteError, setDeleteError] = useState("");
@@ -31,7 +39,13 @@ export function Feed({
       setPosts((current) => current.filter(({ id }) => id !== post.id));
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) onExpired();
-      else setDeleteError("The service could not delete this post.");
+      else if (cause instanceof ApiError && cause.status === 404) {
+        // Already gone: drop it from the list and say so.
+        setPosts((current) => current.filter(({ id }) => id !== post.id));
+        setDeleteError("This post no longer exists.");
+      } else if (cause instanceof ApiError && cause.status === 403) {
+        setDeleteError("You can only delete your own posts.");
+      } else setDeleteError("The service could not delete this post.");
     } finally {
       setDeletingId("");
     }
@@ -39,7 +53,11 @@ export function Feed({
 
   useEffect(() => {
     const controller = new AbortController();
-    searchPosts(token, filters, controller.signal)
+    // A meaning search goes to the semantic endpoint; everything else uses keyword search.
+    const search = filters.semantic
+      ? semanticSearchPosts(token, filters.semantic, controller.signal)
+      : searchPosts(token, filters, controller.signal);
+    search
       .then((result) => {
         if (controller.signal.aborted) return;
         setPosts(result);
@@ -48,6 +66,8 @@ export function Feed({
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
         if (cause instanceof ApiError && cause.status === 401) onExpired();
+        else if (filters.semantic && cause instanceof ApiError && cause.status === 503)
+          setError("Search by meaning is not available right now. Try a caption search.");
         else setError("Could not load posts. Search again to retry.");
         setLoading(false);
       });
@@ -60,20 +80,24 @@ export function Feed({
     const query = String(data.get("query")).trim();
     setLoading(true);
     setError("");
-    setFilters(data.get("scope") === "user" ? { user: query } : { keywords: query });
+    const scope = data.get("scope");
+    // An empty meaning search has nothing to compare, so it shows the default feed.
+    if (scope === "semantic") setFilters(query ? { semantic: query } : {});
+    else setFilters(scope === "user" ? { user: query } : { keywords: query });
   }
 
   return (
     <section className="space-y-4" aria-label="Community posts">
       <form onSubmit={submit}>
         <label>
-          Search posts <input name="query" type="search" />
+          Search posts <input name="query" type="search" maxLength={500} />
         </label>
         <label>
           Search by
           <select name="scope">
             <option value="keywords">Caption</option>
             <option value="user">Exact creator</option>
+            <option value="semantic">Meaning (AI)</option>
           </select>
         </label>
         <button>Search</button>
@@ -97,6 +121,11 @@ export function Feed({
               {post.type === "unknown" && <p>Media unavailable</p>}
               <h3 className="font-semibold">{post.message}</h3>
               <p>By {post.user}</p>
+              {post.score !== undefined && (
+                <p className="text-sm text-slate-600">
+                  Match {Math.round(Math.max(0, post.score) * 100)}%
+                </p>
+              )}
               {post.user === username && (
                 <button disabled={!!deletingId} onClick={() => void remove(post)}>
                   {deletingId === post.id ? "Deleting..." : "Delete"}

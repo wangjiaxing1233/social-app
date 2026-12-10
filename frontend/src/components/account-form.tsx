@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { login, registerAccount } from "@/lib/api";
+import { registerAccount, signIn, type Session } from "@/lib/api";
 
-export function AccountForm({ onLogin }: { onLogin: (token: string) => void }) {
+export function AccountForm({ onLogin }: { onLogin: (session: Session) => void }) {
   const [registering, setRegistering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -30,9 +30,7 @@ export function AccountForm({ onLogin }: { onLogin: (token: string) => void }) {
         setRegistering(false);
         setNotice("Account created. Sign in when you are ready.");
       } else {
-        const token = await login(username, password);
-        if (!token) throw new Error("The server returned an empty token.");
-        onLogin(token);
+        onLogin(await signIn(username, password));
       }
       form.reset();
     } catch (cause) {
