@@ -2,8 +2,6 @@ import OpenAI from "openai";
 import { ApiError, searchPosts } from "@/lib/api";
 import { runContentAgent } from "@/lib/server/content-agent";
 
-const MAX_BODY_CHARS = 5000;
-
 export async function POST(request: Request) {
   try {
     // 1. Read the token and form input.
@@ -13,12 +11,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "Sign in to use the agent." }, { status: 401 });
     }
 
-    // The coding pad text mentions a 5,000-character limit; enforce it here.
-    const body = await request.text();
-    if (body.length > MAX_BODY_CHARS) {
-      return Response.json({ error: "Your input is too long." }, { status: 413 });
-    }
-    const { interests = "", goal } = JSON.parse(body || "{}");
+    const { interests = "", goal } = await request.json();
     if (typeof interests !== "string" || typeof goal !== "string" || !goal.trim()) {
       return Response.json({ error: "Enter a valid goal and interests." }, { status: 400 });
     }
@@ -46,9 +39,6 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       return Response.json({ error: "Session expired. Sign in again." }, { status: 401 });
-    }
-    if (error instanceof SyntaxError) {
-      return Response.json({ error: "Enter a valid goal and interests." }, { status: 400 });
     }
     return Response.json({ error: "The agent could not finish. Try again." }, { status: 502 });
   }

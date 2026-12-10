@@ -4,7 +4,7 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "NetworkAI",
-  description: "share your private innovation",
+  description: "Share and discover creative work.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
