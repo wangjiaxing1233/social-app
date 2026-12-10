@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -18,10 +19,17 @@ func deleteHandler(w http.ResponseWriter, r *http.Request) {
 	username := claims.(jwt.MapClaims)["username"].(string)
 	id := mux.Vars(r)["id"]
 
-	if err := service.DeletePost(id, username); err != nil {
+	err := service.DeletePost(id, username)
+	switch {
+	case err == nil:
+		fmt.Println("Post is deleted successfully")
+		w.WriteHeader(http.StatusOK)
+	case errors.Is(err, service.ErrPostNotFound):
+		http.Error(w, "Post not found", http.StatusNotFound)
+	case errors.Is(err, service.ErrNotPostOwner):
+		http.Error(w, "You can only delete your own posts", http.StatusForbidden)
+	default:
 		http.Error(w, "Failed to delete post from backend", http.StatusInternalServerError)
 		fmt.Printf("Failed to delete post from backend %v\n", err)
-		return
 	}
-	fmt.Println("Post is deleted successfully")
 }
